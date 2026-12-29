@@ -55,6 +55,15 @@ table {
   width: 100px;
 }
 
+.shared-col {
+  width: 13%;
+}
+
+/* 7열이면 좁아지므로 공용 열과 이름 글자를 줄인다. */
+.dense .shared-col {
+  width: 34px;
+}
+
 th,
 td {
   padding: 0;
@@ -143,6 +152,23 @@ textarea:focus {
   color: var(--ink);
 }
 
+.dense textarea {
+  font-size: 9.5px;
+  letter-spacing: -0.8px;
+}
+
+.shared-head div {
+  display: grid;
+  place-items: center;
+  height: calc(var(--header) - 9px);
+  margin: 4px 1px;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  color: var(--gold);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
 /* ── 분류 제목 ── */
 .category {
   height: var(--title);
@@ -168,7 +194,7 @@ textarea:focus {
   background: linear-gradient(90deg, var(--gold-soft), transparent);
 }
 
-.editions {
+.switch {
   display: flex;
   order: 2;
   height: 30px;
@@ -177,7 +203,7 @@ textarea:focus {
   background: var(--night-raised);
 }
 
-.editions button {
+.switch button {
   padding: 0 12px;
   border-radius: 13px;
   background: transparent;
@@ -187,7 +213,7 @@ textarea:focus {
   font-weight: 600;
 }
 
-.editions button[aria-pressed='true'] {
+.switch button[aria-pressed='true'] {
   background: var(--gold);
   color: var(--night);
 }

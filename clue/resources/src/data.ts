@@ -16,6 +16,8 @@ export const EDITIONS: { id: Edition; name: string }[] = [
 
 export interface Category {
   title: string;
+  /** 제목 줄에 공용 열 표시 버튼을 보여준다. */
+  hasSharedToggle?: boolean;
   /** 제목 줄에 신버전/구버전 전환 버튼을 보여준다. */
   hasEditions?: boolean;
   items: Item[];
@@ -50,6 +52,7 @@ const PLACES: Record<Edition, Item[]> = {
 export const getCategories = (edition: Edition): Category[] => [
   {
     title: '누가?',
+    hasSharedToggle: true,
     items: [
       { id: 'green', name: '그린', color: '#3fae49' },
       { id: 'mustard', name: '머스타드', color: '#e3c53a' },

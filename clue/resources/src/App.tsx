@@ -1,6 +1,14 @@
 import { EDITIONS, getCategories } from './data';
 import { ItemIcon } from './icons';
-import { defaultName, markKey, MAX_PLAYERS, MIN_PLAYERS, useSheet, type Mark } from './sheet';
+import {
+  defaultName,
+  markKey,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  useSheet,
+  type Column,
+  type Mark,
+} from './sheet';
 
 const MARK_LABEL: Record<Mark, string> = { X: '엑스', O: '동그라미', T: '세모' };
 
@@ -15,17 +23,22 @@ function MarkIcon({ mark }: { mark: Mark }) {
 }
 
 export function App() {
-  const { sheet, setEdition, changePlayerCount, rename, toggle, clearMarks } = useSheet();
-  const { edition, playerCount, marks } = sheet;
+  const { sheet, toggleShared, setEdition, changePlayerCount, rename, toggle, clearMarks } =
+    useSheet();
+  const { showShared, edition, playerCount, marks } = sheet;
   const names = sheet.names.slice(0, playerCount);
+  const columns: { id: Column; name: string }[] = [
+    ...(showShared ? [{ id: 'shared' as const, name: '공용' }] : []),
+    ...names.map((name, id) => ({ id, name })),
+  ];
 
   return (
     <main>
-      <table>
+      <table className={columns.length > MAX_PLAYERS ? 'dense' : undefined}>
         <colgroup>
           <col className="label-col" />
-          {names.map((_, player) => (
-            <col key={player} />
+          {columns.map(({ id }) => (
+            <col key={id} className={id === 'shared' ? 'shared-col' : undefined} />
           ))}
         </colgroup>
         <thead>
@@ -51,6 +64,11 @@ export function App() {
                 </button>
               </div>
             </td>
+            {showShared && (
+              <th className="shared-head" scope="col">
+                <div>공용</div>
+              </th>
+            )}
             {names.map((name, player) => (
               <th key={player} scope="col">
                 <label>
@@ -77,11 +95,18 @@ export function App() {
         {getCategories(edition).map((category) => (
           <tbody key={category.title}>
             <tr>
-              <th className="category" scope="rowgroup" colSpan={playerCount + 1}>
+              <th className="category" scope="rowgroup" colSpan={columns.length + 1}>
                 <div>
                   {category.title}
+                  {category.hasSharedToggle && (
+                    <span className="switch">
+                      <button type="button" onClick={toggleShared}>
+                        공용 {showShared ? '숨기기' : '보이기'}
+                      </button>
+                    </span>
+                  )}
                   {category.hasEditions && (
-                    <span className="editions" role="group" aria-label="장소 버전">
+                    <span className="switch" role="group" aria-label="장소 버전">
                       {EDITIONS.map(({ id, name }) => (
                         <button
                           key={id}
@@ -105,14 +130,14 @@ export function App() {
                     {item.name}
                   </div>
                 </th>
-                {names.map((name, player) => {
-                  const mark = marks[markKey(player, item.id)];
+                {columns.map(({ id, name }) => {
+                  const mark = marks[markKey(id, item.id)];
                   return (
-                    <td key={player} className={`cell ${mark ? `has-${mark}` : ''}`}>
+                    <td key={id} className={`cell ${mark ? `has-${mark}` : ''}`}>
                       <button
                         type="button"
                         aria-label={`${name}, ${item.name}: ${mark ? MARK_LABEL[mark] : '빈칸'}`}
-                        onClick={() => toggle(player, item.id)}
+                        onClick={() => toggle(id, item.id)}
                       >
                         {mark && <MarkIcon key={mark} mark={mark} />}
                       </button>
