@@ -52,7 +52,7 @@ table {
 }
 
 .label-col {
-  width: 92px;
+  width: 100px;
 }
 
 th,
@@ -154,17 +154,42 @@ textarea:focus {
   text-align: left;
 }
 
-.category span {
+.category div {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.category span::after {
+.category div::after {
   content: '';
+  order: 1;
   flex: 1;
   height: 1px;
   background: linear-gradient(90deg, var(--gold-soft), transparent);
+}
+
+.editions {
+  display: flex;
+  order: 2;
+  height: 30px;
+  padding: 2px;
+  border-radius: 15px;
+  background: var(--night-raised);
+}
+
+.editions button {
+  padding: 0 12px;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--paper);
+  font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.editions button[aria-pressed='true'] {
+  background: var(--gold);
+  color: var(--night);
 }
 
 /* ── 항목과 입력칸 ── */
@@ -178,9 +203,10 @@ textarea:focus {
 .item {
   padding-left: 7px;
   background: var(--paper-label);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.4px;
+  word-spacing: -1px;
   text-align: left;
   white-space: nowrap;
 }

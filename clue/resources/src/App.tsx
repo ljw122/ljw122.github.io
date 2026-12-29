@@ -1,4 +1,4 @@
-import { CATEGORIES } from './data';
+import { EDITIONS, getCategories } from './data';
 import { ItemIcon } from './icons';
 import { defaultName, markKey, MAX_PLAYERS, MIN_PLAYERS, useSheet, type Mark } from './sheet';
 
@@ -15,8 +15,8 @@ function MarkIcon({ mark }: { mark: Mark }) {
 }
 
 export function App() {
-  const { sheet, changePlayerCount, rename, toggle, clearMarks } = useSheet();
-  const { playerCount, marks } = sheet;
+  const { sheet, setEdition, changePlayerCount, rename, toggle, clearMarks } = useSheet();
+  const { edition, playerCount, marks } = sheet;
   const names = sheet.names.slice(0, playerCount);
 
   return (
@@ -74,18 +74,34 @@ export function App() {
             ))}
           </tr>
         </thead>
-        {CATEGORIES.map((category) => (
+        {getCategories(edition).map((category) => (
           <tbody key={category.title}>
             <tr>
               <th className="category" scope="rowgroup" colSpan={playerCount + 1}>
-                <span>{category.title}</span>
+                <div>
+                  {category.title}
+                  {category.hasEditions && (
+                    <span className="editions" role="group" aria-label="장소 버전">
+                      {EDITIONS.map(({ id, name }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={id === edition}
+                          onClick={() => setEdition(id)}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </div>
               </th>
             </tr>
             {category.items.map((item) => (
               <tr key={item.id}>
                 <th className="item" scope="row">
                   <div>
-                    <ItemIcon id={item.id} color={item.color} />
+                    <ItemIcon id={item.icon ?? item.id} color={item.color} />
                     {item.name}
                   </div>
                 </th>

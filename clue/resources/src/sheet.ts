@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { Edition } from './data';
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
@@ -9,6 +10,7 @@ export type Mark = 'X' | 'O' | 'T';
 const NEXT_MARK: Record<Mark, Mark | undefined> = { X: 'O', O: 'T', T: undefined };
 
 export interface Sheet {
+  edition: Edition;
   playerCount: number;
   /** 항상 MAX_PLAYERS개. 제외된 플레이어의 이름과 표시도 남겨 다시 추가하면 복원된다. */
   names: string[];
@@ -30,6 +32,7 @@ function load(): Sheet {
     // 저장소를 쓸 수 없거나 값이 깨졌으면 새 시트로 시작한다.
   }
   return {
+    edition: saved.edition === 'old' ? 'old' : 'new',
     playerCount: clampCount(Number(saved.playerCount) || MAX_PLAYERS),
     names: Array.from({ length: MAX_PLAYERS }, (_, i) => saved.names?.[i] || defaultName(i)),
     marks: saved.marks ?? {},
@@ -49,6 +52,7 @@ export function useSheet() {
 
   return {
     sheet,
+    setEdition: (edition: Edition) => setSheet((s) => ({ ...s, edition })),
     changePlayerCount: (delta: number) =>
       setSheet((s) => ({ ...s, playerCount: clampCount(s.playerCount + delta) })),
     rename: (player: number, name: string) =>
