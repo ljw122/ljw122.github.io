@@ -1,0 +1,25 @@
+{
+  "name": "clue-custom-online",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild src/engine.test.ts --bundle --platform=node --format=esm --log-level=warning | node --input-type=module",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.2.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

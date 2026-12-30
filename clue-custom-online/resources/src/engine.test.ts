@@ -1,0 +1,137 @@
+/** 규칙 엔진 검사: npm test. 무작위로 끝까지 두면서 규칙과 비밀 유지를 확인한다. */
+import { getCategories } from './data';
+import { CENTER, findReach, isHall, pointKey, ROOMS, STARTS } from './map';
+import { act, addPlayer, blockers, createGame, RuleError, viewFor, type Action, type GameState } from './engine';
+
+const check = (ok: unknown, message: string) => {
+  if (!ok) throw new Error(message);
+};
+const rejects = (run: () => unknown, message: string) => {
+  try {
+    run();
+  } catch (e) {
+    if (e instanceof RuleError) return;
+    throw e;
+  }
+  throw new Error(`거부되어야 한다: ${message}`);
+};
+
+let seed = 1;
+const random = (max: number) => {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return Math.floor((seed / 2 ** 32) * max);
+};
+const pick = <T>(items: T[]) => items[random(items.length)];
+
+// ── 게임판 ──
+for (const r of ROOMS) {
+  for (const d of r.doors) {
+    check(isHall(d.hall), `방 ${r.id}: 문 앞은 복도여야 한다`);
+    check(!isHall(d.room), `방 ${r.id}: 문 안쪽은 방이어야 한다`);
+    check(Math.abs(d.hall.x - d.room.x) + Math.abs(d.hall.y - d.room.y) === 1, `방 ${r.id}: 문은 붙어 있어야 한다`);
+  }
+  if (r.passage !== undefined) check(ROOMS[r.passage].passage === r.id, `방 ${r.id}: 통로는 양방향이다`);
+}
+for (const s of STARTS) {
+  check(isHall(s.at), `${s.character}: 출발 칸은 복도여야 한다`);
+  check(findReach(s.at, 99, []).rooms.size === 9, `${s.character}: 모든 방에 갈 수 있어야 한다`);
+}
+check(!isHall(CENTER), '가운데는 지나갈 수 없다');
+check(!findReach(0, 12, []).rooms.has(0), '나온 방으로 바로 돌아갈 수 없다');
+check(findReach(0, 12, ROOMS[0].doors.map((d) => d.hall)).halls.size === 0, '문이 모두 막히면 나갈 수 없다');
+
+// ── 무작위 대국 ──
+function newGame(count: number, edition: 'new' | 'old') {
+  let s = createGame();
+  for (let i = 0; i < count; i++) addPlayer(s, `p${i}`);
+  s = act(s, 1, true, { type: 'edition', edition }, random);
+  return act(s, 1, true, { type: 'start' }, random);
+}
+
+function checkState(s: GameState) {
+  const all = [...s.solution!, ...s.shared, ...s.players.flatMap((p) => p.hand)];
+  check(all.length === 21 && new Set(all).size === 21, '카드 21장이 한 번씩만 있어야 한다');
+  const halls = Object.values(s.pawns).filter((p) => typeof p !== 'number').map((p) => pointKey(p as never));
+  check(new Set(halls).size === halls.length, '복도 한 칸에 말은 하나');
+  if (s.phase === 'over') return;
+  check(!s.players[s.turn].out, '탈락한 사람의 차례는 없다');
+  for (const p of s.players) {
+    const v = viewFor(s, p.id, 1, () => true);
+    check(v.solution === null, '진행 중에 정답을 보내면 안 된다');
+    check(!v.shown || v.shown.from === p.id || v.shown.to === p.id, '남이 본 카드를 보내면 안 된다');
+    check(!('hand' in v.players[0]), '남의 카드를 보내면 안 된다');
+    check(!JSON.stringify(v).includes('"only"'), '비밀 기록을 보내면 안 된다');
+    if (!p.out) check(!v.log.some((e) => e.text.includes('정답은')), '정답이 기록에 새면 안 된다');
+  }
+}
+
+let wins = 0;
+let draws = 0;
+let steps = 0;
+for (let g = 0; g < 100; g++) {
+  const edition = g % 2 ? 'new' : 'old';
+  let s = newGame(2 + (g % 5), edition);
+  const [people, weapons, places] = getCategories(edition).map((c) => c.items.map((i) => i.id));
+  check(new Set(s.players.map((p) => p.hand.length)).size === 1, '카드 수는 모두 같다');
+  check(s.shared.length === 18 % s.players.length, '남은 카드는 공용이다');
+  for (let i = 0; s.phase !== 'over'; i++) {
+    check(i < 20000, '게임이 끝나야 한다');
+    steps++;
+    const me = s.players[s.turn];
+    const at = s.pawns[me.character];
+    let actor = me.id;
+    let action: Action = { type: 'end' };
+    if (random(50) === 0 && s.phase !== 'refute') {
+      action = {
+        type: 'accuse',
+        cards: random(3) ? [pick(people), pick(weapons), pick(places)] : s.solution!,
+      };
+    } else if (random(60) === 0) {
+      actor = 1;
+      action = { type: 'skip' };
+    } else if (s.phase === 'start') {
+      action = { type: 'roll' };
+      if (typeof at === 'number') {
+        if (viewFor(s, me.id, 1, () => true).canStay) action = { type: 'suggest', character: pick(people), weapon: pick(weapons) };
+        else {
+          rejects(() => act(s, me.id, false, { type: 'suggest', character: people[0], weapon: weapons[0] }, random), '제자리 추리');
+          if (ROOMS[at].passage !== undefined && random(2)) action = { type: 'passage' };
+        }
+      }
+    } else if (s.phase === 'move') {
+      const reach = findReach(at, s.dice![0] + s.dice![1], blockers(s.pawns, me.character));
+      const paths = reach.rooms.size ? [...reach.rooms] : [...reach.halls];
+      if (paths.length) {
+        const [key, path] = pick(paths);
+        check(path.length - 1 <= s.dice![0] + s.dice![1], '주사위보다 멀리 갈 수 없다');
+        action = { type: 'move', to: reach.rooms.size ? key : path[path.length - 1] };
+      }
+      rejects(() => act(s, me.id, false, { type: 'move', to: { x: 10, y: 10 } }, random), '가운데로 이동');
+    } else if (s.phase === 'suggest') {
+      action = { type: 'suggest', character: pick(people), weapon: pick(weapons) };
+    } else if (s.phase === 'refute') {
+      const p = s.players.find((o) => o.id === s.suggestion!.responder)!;
+      actor = p.id;
+      action = { type: 'refute', card: pick(p.hand.filter((c) => s.suggestion!.cards.includes(c))) };
+      const wrong = p.hand.find((c) => !s.suggestion!.cards.includes(c));
+      if (wrong) rejects(() => act(s, p.id, false, { type: 'refute', card: wrong }, random), '추리에 없는 카드');
+    }
+    const other = s.players.find((p) => p.id !== me.id)!;
+    rejects(() => act(s, other.id, false, { type: 'end' }, random), '남의 차례 끝내기');
+    rejects(() => act(s, me.id, false, { type: 'skip' }, random), '방장이 아닌 사람의 대신 진행');
+    s = act(s, actor, actor === 1, action, random);
+    checkState(s);
+  }
+  if (s.winner === null) draws++;
+  else wins++;
+  s = act(s, 1, true, { type: 'lobby' }, random);
+  check(s.phase === 'lobby' && viewFor(s, 1, 1, () => true).solution === null, '대기실로 돌아간다');
+}
+
+// ── 망가진 입력 ──
+const s = newGame(3, 'new');
+for (const bad of [null, {}, { type: 'x' }, { type: 'move' }, { type: 'accuse' }, { type: 'suggest' }]) {
+  rejects(() => act(s, s.players[0].id, false, bad as never, random), JSON.stringify(bad));
+}
+
+console.log(`통과: ${wins + draws}판 (승리 ${wins}, 전원 탈락 ${draws}), 행동 ${steps}번`);
