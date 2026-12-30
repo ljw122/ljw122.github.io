@@ -19,6 +19,8 @@ export interface SheetProps {
   players: { id: number; name: string }[];
   hand: string[];
   shared: string[];
+  /** 뒷면 공용 카드가 있어 공용 열이 필요하다. */
+  hasHidden: boolean;
 }
 
 function load(key: string, { code, me, hand, shared }: SheetProps): Marks {
@@ -41,7 +43,7 @@ function load(key: string, { code, me, hand, shared }: SheetProps): Marks {
 
 /** 혼자 쓰는 메모. 다른 플레이어에게 보내지 않는다. */
 export function Sheet(props: SheetProps) {
-  const { code, round, me, edition, players, shared } = props;
+  const { code, round, me, edition, players, shared, hasHidden } = props;
   const storageKey = `${PREFIX}${code}:${round}:${me}`;
   const [marks, setMarks] = useState(() => load(storageKey, props));
 
@@ -54,7 +56,7 @@ export function Sheet(props: SheetProps) {
   }, [storageKey, marks]);
 
   const columns = [
-    ...(shared.length ? [{ id: 'shared', name: '공용' }] : []),
+    ...(shared.length || hasHidden ? [{ id: 'shared', name: '공용' }] : []),
     ...players.map((p) => ({ id: String(p.id), name: p.name })),
   ];
 

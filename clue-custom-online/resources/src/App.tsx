@@ -345,6 +345,30 @@ function Game({ code, view, send, onLeave }: { code: string; view: View; send: S
               </div>
             </>
           )}
+          {view.hidden.length > 0 && (
+            <>
+              <h2>뒷면 공용 카드</h2>
+              <p>상대가 반박하지 못하면 한 장씩 확인할 수 있습니다. 확인한 카드는 나에게만 보입니다.</p>
+              <div className="cards">
+                {view.hidden.map((id, i) =>
+                  id ? (
+                    <Card key={i} id={id} edition={view.edition} />
+                  ) : (
+                    <button
+                      key={i}
+                      type="button"
+                      className="card face-down"
+                      aria-label={`뒷면 카드 ${i + 1}번 확인하기`}
+                      disabled={!view.canPeek}
+                      onClick={() => send({ type: 'peek', index: i })}
+                    >
+                      {i + 1}
+                    </button>
+                  ),
+                )}
+              </div>
+            </>
+          )}
         </section>
 
         <div className="tabs" role="group" aria-label="보기 선택">
@@ -370,6 +394,7 @@ function Game({ code, view, send, onLeave }: { code: string; view: View; send: S
             players={view.players}
             hand={view.hand}
             shared={view.shared}
+            hasHidden={view.hidden.length > 0}
           />
         )}
         <button type="button" className="secondary" onClick={onLeave}>
@@ -512,6 +537,22 @@ function Actions({ view, send, reachRooms }: { view: View; send: Send; reachRoom
           {shown.to === view.me ? `${playerName(shown.from)}님이 보여준 카드: ` : `${playerName(shown.to)}님에게 보여준 카드: `}
           <strong>{name(shown.card)}</strong>
         </p>
+      )}
+
+      {view.canPeek && !form && (
+        <>
+          <p>상대가 반박하지 못했습니다. 뒷면 공용 카드 한 장을 확인할 수 있습니다.</p>
+          <div className="choices">
+            {view.hidden.map(
+              (id, i) =>
+                !id && (
+                  <button key={i} type="button" onClick={() => send({ type: 'peek', index: i })}>
+                    {i + 1}번 확인
+                  </button>
+                ),
+            )}
+          </div>
+        </>
       )}
 
       {responding && (

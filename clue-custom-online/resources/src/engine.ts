@@ -12,6 +12,8 @@ import {
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
 export const MAX_NAME = 10;
+/** 2명이 할 때 뒷면으로 두는 공용 카드 수 */
+const HIDDEN_CARDS = 4;
 
 /** [인물, 무기, 장소] 카드 id */
 export type Triple = [string, string, string];
@@ -79,7 +81,14 @@ export interface GameState {
   /** 다른 사람의 추리로 방에 끌려와, 다음 차례에 그 자리에서 추리할 수 있는 인물 */
   pulled: string[];
   solution: Triple | null;
+  /** 모두에게 공개된 카드 */
   shared: string[];
+  /** 2명일 때만 쓰는 뒷면 공용 카드 */
+  hidden: string[];
+  /** 플레이어 id → 확인한 뒷면 카드의 순번 */
+  peeked: Record<number, number[]>;
+  /** 이번 추리를 아무도 반박하지 못해 뒷면 카드 한 장을 볼 수 있다. */
+  canPeek: boolean;
   suggestion: { by: number; cards: Triple; responder: number | null } | null;
   shown: Shown | null;
   moves: Move[];
@@ -96,6 +105,7 @@ export type Action =
   | { type: 'move'; to: Place }
   | { type: 'suggest'; character: string; weapon: string }
   | { type: 'refute'; card: string }
+  | { type: 'peek'; index: number }
   | { type: 'accuse'; cards: Triple }
   | { type: 'end' }
   | { type: 'skip' }
@@ -125,6 +135,9 @@ export function createGame(): GameState {
     pulled: [],
     solution: null,
     shared: [],
+    hidden: [],
+    peeked: {},
+    canPeek: false,
     suggestion: null,
     shown: null,
     moves: [],
@@ -192,6 +205,9 @@ function start(state: GameState, random: Random) {
   const decks = getCategories(state.edition).map((c) => shuffle(c.items.map((i) => i.id), random));
   state.solution = decks.map((d) => d.pop()!) as Triple;
   const deck = shuffle(decks.flat(), random);
+  // 2명이면 내게 없는 카드가 곧 상대 카드이거나 정답이므로, 몇 장을 숨겨 둔다.
+  state.hidden = state.players.length === 2 ? deck.splice(0, HIDDEN_CARDS) : [];
+  state.peeked = {};
   // 똑같이 나누고 남은 카드는 모두에게 공개한다.
   const each = Math.floor(deck.length / state.players.length);
   for (const p of state.players) {
@@ -213,12 +229,16 @@ function start(state: GameState, random: Random) {
   if (state.shared.length) {
     log(state, `공용 카드: ${state.shared.map((c) => cardName(state.edition, c)).join(', ')}`);
   }
+  if (state.hidden.length) {
+    log(state, `뒷면 공용 카드 ${state.hidden.length}장: 상대가 반박하지 못하면 한 장씩 볼 수 있습니다.`);
+  }
   beginTurn(state, 0);
 }
 
 function beginTurn(state: GameState, turn: number) {
   state.turn = turn;
   state.phase = 'start';
+  state.canPeek = false;
   state.dice = null;
   state.suggestion = null;
   state.shown = null;
@@ -376,7 +396,10 @@ export function act(
         }
         log(state, `${p.name}님은 해당하는 카드가 없습니다.`);
       }
-      if (state.phase === 'end') log(state, '아무도 반박하지 못했습니다.');
+      if (state.phase === 'end') {
+        log(state, '아무도 반박하지 못했습니다.');
+        state.canPeek = (state.peeked[me.id]?.length ?? 0) < state.hidden.length;
+      }
       break;
     }
 
@@ -386,6 +409,21 @@ export function act(
       if (s.responder !== me.id) fail('지금은 반박할 차례가 아닙니다.');
       if (!matching(me.hand, s.cards).includes(action.card)) fail('보여줄 수 없는 카드입니다.');
       showCard(state, me, action.card);
+      break;
+    }
+
+    case 'peek': {
+      myTurn('end');
+      if (!state.canPeek) fail('지금은 뒷면 카드를 볼 수 없습니다.');
+      const { index } = action;
+      const card = Number.isInteger(index) ? state.hidden[index] : undefined;
+      if (!card) return fail('없는 카드입니다.');
+      const seen = (state.peeked[me.id] ??= []);
+      if (seen.includes(index)) fail('이미 확인한 카드입니다.');
+      seen.push(index);
+      state.canPeek = false;
+      const text = `${me.name}님이 뒷면 카드 ${index + 1}번을 확인했습니다`;
+      log(state, `${text}.`, [me.id], `${text}: ${name(card)}`);
       break;
     }
 
@@ -489,6 +527,10 @@ export interface View {
   canStay: boolean;
   hand: string[];
   shared: string[];
+  /** 뒷면 공용 카드. 내가 확인하지 않은 카드는 null이다. */
+  hidden: (string | null)[];
+  /** 지금 뒷면 카드 한 장을 볼 수 있다. */
+  canPeek: boolean;
   suggestion: GameState['suggestion'];
   /** 내가 보여줬거나 본 카드 */
   shown: Shown | null;
@@ -523,6 +565,10 @@ export function viewFor(state: GameState, me: number, host: number, connected: (
     canStay: !!self && state.pulled.includes(self.character) && typeof state.pawns[self.character] === 'number',
     hand: inGame ? (self?.hand ?? []) : [],
     shared: inGame ? state.shared : [],
+    hidden: inGame
+      ? state.hidden.map((card, i) => (state.phase === 'over' || state.peeked[me]?.includes(i) ? card : null))
+      : [],
+    canPeek: state.phase === 'end' && state.canPeek && state.players[state.turn].id === me,
     suggestion: state.suggestion,
     shown: state.shown && (state.shown.from === me || state.shown.to === me) ? state.shown : null,
     moves: state.moves,

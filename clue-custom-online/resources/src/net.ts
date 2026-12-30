@@ -197,7 +197,8 @@ export class HostSession extends Session {
     super('code' in from ? from.code : newCode());
     this.resumed = 'code' in from;
     if ('code' in from) {
-      this.state = from.state;
+      // 이전 버전에서 저장한 게임에는 없는 항목을 채운다.
+      this.state = { ...createGame(), ...from.state };
       this.hostId = from.hostId;
       this.tokens = new Map(from.tokens);
     } else {

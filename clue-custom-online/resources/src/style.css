@@ -107,6 +107,26 @@ button:disabled {
   font-weight: 600;
 }
 
+.face-down {
+  justify-content: center;
+  width: 44px;
+  height: 58px;
+  border: 2px solid var(--gold);
+  background: repeating-linear-gradient(45deg, #3a2350 0 6px, #4a2f64 6px 12px);
+  color: var(--gold);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.face-down:disabled {
+  opacity: 1;
+}
+
+.face-down:not(:disabled) {
+  box-shadow: 0 0 0 3px #5ee6a0;
+  cursor: pointer;
+}
+
 /* ── 처음 화면과 대기실 ── */
 .home {
   display: grid;
@@ -311,6 +331,7 @@ button:disabled {
 }
 
 .log {
+  min-height: 200px;
   max-height: 300px;
   overflow-y: auto;
   font-size: 13.5px;

@@ -49,7 +49,7 @@ function newGame(count: number, edition: 'new' | 'old') {
 }
 
 function checkState(s: GameState) {
-  const all = [...s.solution!, ...s.shared, ...s.players.flatMap((p) => p.hand)];
+  const all = [...s.solution!, ...s.shared, ...s.hidden, ...s.players.flatMap((p) => p.hand)];
   check(all.length === 21 && new Set(all).size === 21, '카드 21장이 한 번씩만 있어야 한다');
   const halls = Object.values(s.pawns).filter((p) => typeof p !== 'number').map((p) => pointKey(p as never));
   check(new Set(halls).size === halls.length, '복도 한 칸에 말은 하나');
@@ -59,6 +59,7 @@ function checkState(s: GameState) {
     const v = viewFor(s, p.id, 1, () => true);
     check(v.solution === null, '진행 중에 정답을 보내면 안 된다');
     check(!v.shown || v.shown.from === p.id || v.shown.to === p.id, '남이 본 카드를 보내면 안 된다');
+    v.hidden.forEach((card, i) => check(!card || s.peeked[p.id].includes(i), '보지 않은 뒷면 카드를 보내면 안 된다'));
     check(!('hand' in v.players[0]), '남의 카드를 보내면 안 된다');
     check(!JSON.stringify(v).includes('"only"'), '비밀 기록을 보내면 안 된다');
     if (!p.out) check(!v.log.some((e) => e.text.includes('정답은')), '정답이 기록에 새면 안 된다');
@@ -67,13 +68,17 @@ function checkState(s: GameState) {
 
 let wins = 0;
 let draws = 0;
+let peeks = 0;
 let steps = 0;
 for (let g = 0; g < 100; g++) {
   const edition = g % 2 ? 'new' : 'old';
   let s = newGame(2 + (g % 5), edition);
   const [people, weapons, places] = getCategories(edition).map((c) => c.items.map((i) => i.id));
   check(new Set(s.players.map((p) => p.hand.length)).size === 1, '카드 수는 모두 같다');
-  check(s.shared.length === 18 % s.players.length, '남은 카드는 공용이다');
+  const two = s.players.length === 2;
+  check(s.hidden.length === (two ? 4 : 0), '뒷면 카드는 2명일 때만 4장이다');
+  check(s.players[0].hand.length === (two ? 7 : Math.floor(18 / s.players.length)), '나눠 받는 카드 수');
+  check(s.shared.length === (two ? 0 : 18 % s.players.length), '남은 카드는 공용이다');
   for (let i = 0; s.phase !== 'over'; i++) {
     check(i < 20000, '게임이 끝나야 한다');
     steps++;
@@ -107,6 +112,21 @@ for (let g = 0; g < 100; g++) {
         action = { type: 'move', to: reach.rooms.size ? key : path[path.length - 1] };
       }
       rejects(() => act(s, me.id, false, { type: 'move', to: { x: 10, y: 10 } }, random), '가운데로 이동');
+    } else if (s.phase === 'end') {
+      const v = viewFor(s, me.id, 1, () => true);
+      const unseen = v.hidden.flatMap((card, i) => (card ? [] : [i]));
+      if (v.canPeek) {
+        const seen = v.hidden.findIndex((card) => card);
+        if (seen >= 0) rejects(() => act(s, me.id, false, { type: 'peek', index: seen }, random), '이미 본 카드');
+        const index = pick(unseen);
+        const after = act(s, me.id, false, { type: 'peek', index }, random);
+        check(viewFor(after, me.id, 1, () => true).hidden[index] === s.hidden[index], '확인한 카드가 보인다');
+        rejects(() => act(after, me.id, false, { type: 'peek', index: unseen[0] }, random), '한 번에 두 장');
+        action = { type: 'peek', index };
+        peeks++;
+      } else {
+        rejects(() => act(s, me.id, false, { type: 'peek', index: 0 }, random), '반박당했을 때 뒷면 카드 보기');
+      }
     } else if (s.phase === 'suggest') {
       action = { type: 'suggest', character: pick(people), weapon: pick(weapons) };
     } else if (s.phase === 'refute') {
@@ -130,8 +150,9 @@ for (let g = 0; g < 100; g++) {
 
 // ── 망가진 입력 ──
 const s = newGame(3, 'new');
-for (const bad of [null, {}, { type: 'x' }, { type: 'move' }, { type: 'accuse' }, { type: 'suggest' }]) {
+for (const bad of [null, {}, { type: 'x' }, { type: 'move' }, { type: 'accuse' }, { type: 'suggest' }, { type: 'peek' }]) {
   rejects(() => act(s, s.players[0].id, false, bad as never, random), JSON.stringify(bad));
 }
 
-console.log(`통과: ${wins + draws}판 (승리 ${wins}, 전원 탈락 ${draws}), 행동 ${steps}번`);
+check(peeks > 0, '뒷면 카드를 보는 경우가 나와야 한다');
+console.log(`통과: ${wins + draws}판 (승리 ${wins}, 전원 탈락 ${draws}), 행동 ${steps}번, 뒷면 카드 ${peeks}번`);
