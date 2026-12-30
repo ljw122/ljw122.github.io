@@ -10,15 +10,31 @@ import {
   type GameState,
   type View,
 } from './engine';
+import { hostRelay, joinRelay, type Link } from './relay';
 
 /**
  * 방장 브라우저가 심판을 맡는 P2P 연결.
  * PeerJS 공용 서버는 서로를 찾을 때만 쓰고, 게임 내용은 브라우저끼리 직접 주고받는다.
+ * 네트워크가 직접 연결을 막으면 relay.ts의 암호화된 중계로 넘어간다.
  */
 
 const PEER_PREFIX = 'clue-p2p-room-';
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 5;
+
+/** PeerJS 기본값에 든 TURN 서버는 없어졌으므로 직접 지정한다. */
+const PEER_OPTIONS = {
+  config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] },
+};
+
+/** 직접 연결을 이만큼 기다린 뒤 중계도 함께 시도한다. */
+const DIRECT_WAIT = 5_000;
+/** 직접 연결과 중계를 모두 합친 한 번의 시도 시간 */
+const ATTEMPT = 25_000;
+/** 방을 못 찾았다는 답을 받은 뒤 중계의 답을 기다리는 시간 */
+const RELAY_WAIT = 9_000;
+/** 주소에 ?relay를 붙이면 처음부터 중계로만 접속한다. */
+const RELAY_ONLY = new URLSearchParams(location.search).has('relay');
 
 const PING_EVERY = 4_000;
 /** 이 시간 동안 소식이 없으면 끊긴 것으로 본다. */
@@ -30,19 +46,23 @@ type ToHost =
   | { t: 'hello'; token: string; sameTab: boolean; name: string }
   | { t: 'action'; action: Action }
   | { t: 'ping' }
+  /** 놓친 화면을 다시 보내 달라는 요청 */
+  | { t: 'sync' }
   | { t: 'bye' };
 
 type ToGuest =
   | { t: 'welcome'; token: string }
   | { t: 'reject'; text: string }
-  | { t: 'view'; view: View }
+  | { t: 'view'; rev: number; view: View }
   | { t: 'error'; text: string }
-  | { t: 'pong' };
+  | { t: 'pong'; rev: number };
 
 export interface Snapshot {
   code: string;
   status: 'connecting' | 'open' | 'reconnecting' | 'failed';
   view: View | null;
+  /** 직접 연결이 막혀 중계로 이어져 있다. */
+  relayed: boolean;
   /** 실패 사유 */
   reason?: string;
   /** 거부된 행동 안내. id가 바뀌면 새 안내다. */
@@ -94,7 +114,7 @@ export abstract class Session {
   private listeners = new Set<() => void>();
 
   constructor(code: string) {
-    this.snapshot = { code, status: 'connecting', view: null };
+    this.snapshot = { code, status: 'connecting', view: null, relayed: false };
   }
 
   subscribe = (listener: () => void) => {
@@ -127,8 +147,33 @@ interface SavedHost {
   tokens: [string, number][];
 }
 
+/** PeerJS 연결을 Link 모양으로 감싼다. */
+function directLink(conn: DataConnection): Link {
+  let closed = false;
+  const link: Link = {
+    send: (text) => {
+      if (conn.open) conn.send(text);
+    },
+    close: () => {
+      closed = true;
+      conn.close();
+    },
+    onData: () => {},
+    onClose: () => {},
+  };
+  const lost = () => {
+    if (closed) return;
+    closed = true;
+    link.onClose();
+  };
+  conn.on('data', (data) => link.onData(String(data)));
+  conn.on('close', lost);
+  conn.on('error', lost);
+  return link;
+}
+
 interface Guest {
-  conn: DataConnection | null;
+  conn: Link | null;
   heard: number;
 }
 
@@ -144,6 +189,9 @@ export class HostSession extends Session {
   private attempts = 0;
   private lastConnected = '';
   private resumed: boolean;
+  private stopRelay: (() => void) | null = null;
+  /** 화면을 보낼 때마다 늘어난다. 참가자가 놓친 화면을 알아채는 데 쓴다. */
+  private rev = 0;
 
   constructor(from: { name: string } | SavedHost) {
     super('code' in from ? from.code : newCode());
@@ -164,15 +212,16 @@ export class HostSession extends Session {
   static saved = () => readStore<SavedHost>(local, HOST_KEY);
 
   private listen() {
-    const peer = new Peer(PEER_PREFIX + this.snapshot.code);
+    const peer = new Peer(PEER_PREFIX + this.snapshot.code, PEER_OPTIONS);
     this.peer = peer;
+    let online = false;
     peer.on('open', () => {
+      online = true;
       this.attempts = 0;
-      this.resumed = true;
-      this.update({ status: 'open' });
-      this.publish();
+      this.opened();
+      this.startRelay();
     });
-    peer.on('connection', (conn) => this.accept(conn));
+    peer.on('connection', (conn) => this.accept(directLink(conn)));
     peer.on('disconnected', () => {
       // 이미 연결된 사람과는 계속할 수 있고, 새로 들어올 사람을 위해 다시 접속한다.
       if (this.closed || this.peer !== peer || peer.destroyed) return;
@@ -196,22 +245,41 @@ export class HostSession extends Session {
         }
       } else if (type === 'browser-incompatible') {
         this.update({ status: 'failed', reason: '이 브라우저는 P2P 연결을 지원하지 않습니다.' });
-      } else if (this.snapshot.status === 'connecting') {
+      } else if (!online) {
+        // PeerJS 서버에 닿지 않아도 중계만으로 방을 열 수 있다.
+        this.startRelay();
         peer.destroy();
-        if (++this.attempts <= 5) setTimeout(() => !this.closed && this.listen(), 3_000);
-        else this.update({ status: 'failed', reason: '연결 서버에 접속하지 못했습니다. 인터넷 연결을 확인해 주세요.' });
+        this.attempts++;
+        if (this.attempts <= 5 || this.snapshot.status === 'open') {
+          setTimeout(() => !this.closed && this.listen(), Math.min(this.attempts * 3_000, 30_000));
+        } else this.update({ status: 'failed', reason: '연결 서버에 접속하지 못했습니다. 인터넷 연결을 확인해 주세요.' });
       }
     });
   }
 
-  private accept(conn: DataConnection) {
+  private opened() {
+    this.resumed = true;
+    if (this.snapshot.status === 'open') return;
+    this.update({ status: 'open' });
+    this.publish();
+  }
+
+  private startRelay() {
+    this.stopRelay ??= hostRelay(
+      this.snapshot.code,
+      (link) => this.accept(link),
+      () => !this.closed && this.opened(),
+    );
+  }
+
+  private accept(conn: Link) {
     let id: number | null = null;
     const isCurrent = () => id !== null && this.guests.get(id)?.conn === conn;
 
-    conn.on('data', (data) => {
+    conn.onData = (data) => {
       let message: ToHost;
       try {
-        message = JSON.parse(String(data));
+        message = JSON.parse(data);
       } catch {
         return;
       }
@@ -228,18 +296,17 @@ export class HostSession extends Session {
       }
       if (id === null || !isCurrent()) return;
       this.guests.get(id)!.heard = Date.now();
-      if (message?.t === 'ping') this.post(conn, { t: 'pong' });
+      if (message?.t === 'ping') this.post(conn, { t: 'pong', rev: this.rev });
+      else if (message?.t === 'sync') this.post(conn, this.viewMessage(id));
       else if (message?.t === 'action') this.perform(id, message.action, (text) => this.post(conn, { t: 'error', text }));
       else if (message?.t === 'bye') this.drop(id, true);
-    });
-    const lost = () => {
+    };
+    conn.onClose = () => {
       if (isCurrent()) this.drop(id!, false);
     };
-    conn.on('close', lost);
-    conn.on('error', lost);
   }
 
-  private admit(conn: DataConnection, hello: Extract<ToHost, { t: 'hello' }>): number {
+  private admit(conn: Link, hello: Extract<ToHost, { t: 'hello' }>): number {
     let token = String(hello.token ?? '');
     let id = this.tokens.get(token);
     // 같은 브라우저의 다른 탭이 열쇠를 함께 쓰는 경우는 새 플레이어로 받는다.
@@ -303,16 +370,19 @@ export class HostSession extends Session {
     this.publish();
   }
 
-  private post(conn: DataConnection, message: ToGuest) {
-    if (conn.open) conn.send(JSON.stringify(message));
+  private post(conn: Link, message: ToGuest) {
+    conn.send(JSON.stringify(message));
   }
+
+  private viewFor = (id: number) => viewFor(this.state, id, this.hostId, this.isConnected);
+  private viewMessage = (id: number): ToGuest => ({ t: 'view', rev: this.rev, view: this.viewFor(id) });
 
   private publish() {
     if (this.closed) return;
     this.lastConnected = this.connectedKey();
-    const view = (id: number) => viewFor(this.state, id, this.hostId, this.isConnected);
-    for (const [id, { conn }] of this.guests) if (conn) this.post(conn, { t: 'view', view: view(id) });
-    this.update({ view: view(this.hostId) });
+    this.rev++;
+    for (const [id, { conn }] of this.guests) if (conn) this.post(conn, this.viewMessage(id));
+    this.update({ view: this.viewFor(this.hostId) });
     const saved: SavedHost = {
       code: this.snapshot.code,
       hostId: this.hostId,
@@ -331,6 +401,7 @@ export class HostSession extends Session {
     this.closed = true;
     clearInterval(this.timer);
     this.peer.destroy();
+    this.stopRelay?.();
     writeStore(tab, TAB_KEY, null);
   }
 }
@@ -338,12 +409,16 @@ export class HostSession extends Session {
 // ── 참가자 ──
 
 export class GuestSession extends Session {
-  private peer: Peer | null = null;
-  private conn: DataConnection | null = null;
-  private heard = Date.now();
+  private link: Link | null = null;
+  /** 진행 중인 시도(직접 연결과 중계)를 모두 그만둔다. */
+  private cancel = () => {};
+  /** 연결 전에는 시도를 포기할 시각, 연결 뒤에는 끊긴 것으로 볼 시각 */
+  private deadline = 0;
+  private notFound = false;
   private joined = false;
   private closed = false;
   private attempts = 0;
+  private rev = 0;
   private timer: ReturnType<typeof setInterval>;
 
   constructor(
@@ -355,38 +430,76 @@ export class GuestSession extends Session {
     this.timer = setInterval(() => this.tick(), PING_EVERY);
   }
 
+  /** 직접 연결을 먼저 시도하고, 늦어지거나 실패하면 중계도 시도해 먼저 이어진 쪽을 쓴다. */
   private connect() {
-    this.peer?.destroy();
-    this.heard = Date.now();
+    this.cancel();
+    this.link = null;
+    this.notFound = false;
     this.attempts++;
-    const peer = new Peer();
-    this.peer = peer;
-    this.conn = null;
-    const current = () => !this.closed && this.peer === peer;
+    this.deadline = Date.now() + ATTEMPT;
 
-    peer.on('open', () => {
-      if (!current() || this.conn) return;
-      const conn = peer.connect(PEER_PREFIX + this.snapshot.code, { reliable: true });
-      this.conn = conn;
-      conn.on('open', () => {
-        const mine = readStore<string>(tab, tokenKey(this.snapshot.code));
-        const token = mine ?? readStore<string>(local, tokenKey(this.snapshot.code)) ?? '';
-        this.post({ t: 'hello', token, sameTab: mine !== null, name: this.name });
-      });
-      conn.on('data', (data) => current() && this.receive(JSON.parse(String(data)) as ToGuest));
-      conn.on('close', () => current() && this.retry());
+    const { code } = this.snapshot;
+    let done = false;
+    let peer: Peer | null = null;
+    let stopRelay: (() => void) | null = null;
+    let relayTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const stopDirect = () => {
+      const old = peer;
+      peer = null;
+      old?.destroy();
+    };
+    this.cancel = () => {
+      done = true;
+      clearTimeout(relayTimer);
+      stopDirect();
+      stopRelay?.();
+    };
+    const use = (link: Link, relayed: boolean) => {
+      if (done || this.link) return link.close();
+      clearTimeout(relayTimer);
+      if (relayed) stopDirect();
+      else stopRelay?.();
+      this.link = link;
+      this.deadline = Date.now() + SILENCE;
+      this.update({ relayed });
+      link.onData = (data) => !done && this.receive(JSON.parse(data) as ToGuest);
+      link.onClose = () => !done && this.retry();
+      const mine = readStore<string>(tab, tokenKey(code));
+      const token = mine ?? readStore<string>(local, tokenKey(code)) ?? '';
+      this.post({ t: 'hello', token, sameTab: mine !== null, name: this.name });
+    };
+    const startRelay = () => {
+      clearTimeout(relayTimer);
+      if (!done && !this.link) stopRelay ??= joinRelay(code, (link) => use(link, true));
+    };
+
+    // 지난번에 중계로 이어졌다면 이번에도 기다리지 않고 함께 시도한다.
+    if (RELAY_ONLY || this.snapshot.relayed) startRelay();
+    else relayTimer = setTimeout(startRelay, DIRECT_WAIT);
+    if (RELAY_ONLY) return;
+
+    const direct = new Peer(PEER_OPTIONS);
+    peer = direct;
+    direct.on('open', () => {
+      if (done || peer !== direct || this.link) return;
+      const conn = direct.connect(PEER_PREFIX + code, { reliable: true });
+      const link = directLink(conn);
+      conn.on('open', () => use(link, false));
     });
-    peer.on('error', (error) => {
-      if (!current()) return;
-      const type = error.type as string;
-      if (type === 'browser-incompatible') this.fail('이 브라우저는 P2P 연결을 지원하지 않습니다.');
-      else if (type === 'peer-unavailable' && !this.joined) this.fail('방을 찾을 수 없습니다. 방 코드를 확인해 주세요.');
-      else this.retry();
+    direct.on('error', (error) => {
+      // 이미 이어진 연결은 PeerJS 서버와 끊겨도 계속 쓸 수 있다.
+      if (done || peer !== direct || this.link) return;
+      if ((error.type as string) === 'peer-unavailable') {
+        this.notFound = true;
+        this.deadline = Math.min(this.deadline, Date.now() + RELAY_WAIT);
+      }
+      startRelay();
     });
   }
 
   private receive(message: ToGuest) {
-    this.heard = Date.now();
+    this.deadline = Date.now() + SILENCE;
     switch (message.t) {
       case 'welcome':
         this.joined = true;
@@ -396,7 +509,12 @@ export class GuestSession extends Session {
         writeStore(tab, TAB_KEY, { role: 'guest', code: this.snapshot.code, name: this.name });
         break;
       case 'view':
+        this.rev = message.rev;
         this.update({ status: 'open', view: message.view });
+        break;
+      case 'pong':
+        // 중계는 메시지를 잃어버릴 수 있다.
+        if (message.rev !== this.rev) this.post({ t: 'sync' });
         break;
       case 'error':
         this.notify(message.text);
@@ -411,11 +529,17 @@ export class GuestSession extends Session {
 
   private retry() {
     if (this.closed || this.retrying) return;
-    if (!this.joined && this.attempts >= 3) {
-      this.fail('방장과 연결하지 못했습니다. 다른 네트워크에서 다시 시도해 주세요.');
+    if (!this.joined && (this.notFound || this.attempts >= 2)) {
+      this.fail(
+        this.notFound
+          ? '방을 찾을 수 없습니다. 방 코드를 확인하고, 방장이 페이지를 열어 두었는지 확인해 주세요.'
+          : '방장과 연결하지 못했습니다. 다른 네트워크에서 다시 시도해 주세요.',
+      );
       return;
     }
     if (this.joined) this.update({ status: 'reconnecting' });
+    this.cancel();
+    this.link = null;
     this.retrying = true;
     setTimeout(() => {
       this.retrying = false;
@@ -425,38 +549,36 @@ export class GuestSession extends Session {
 
   private tick() {
     if (this.closed || this.retrying) return;
-    if (Date.now() - this.heard > SILENCE) this.retry();
+    if (Date.now() > this.deadline) this.retry();
     else this.post({ t: 'ping' });
   }
 
   private fail(reason: string) {
     this.stop();
+    this.cancel();
     this.update({ status: 'failed', reason });
   }
 
   private stop() {
     this.closed = true;
     clearInterval(this.timer);
-    this.peer?.destroy();
     writeStore(tab, TAB_KEY, null);
   }
 
   private post(message: ToHost) {
-    if (this.conn?.open) this.conn.send(JSON.stringify(message));
+    this.link?.send(JSON.stringify(message));
   }
 
   send(action: Action) {
-    if (this.conn?.open) this.post({ t: 'action', action });
+    if (this.link && this.snapshot.status === 'open') this.post({ t: 'action', action });
     else this.notify('방장과 다시 연결하는 중입니다.');
   }
 
   leave() {
     this.post({ t: 'bye' });
-    // 작별 인사가 전달될 시간을 준다.
-    const peer = this.peer;
-    this.peer = null;
-    setTimeout(() => peer?.destroy(), 500);
     this.stop();
+    // 작별 인사가 전달될 시간을 준다.
+    setTimeout(this.cancel, 500);
   }
 }
 

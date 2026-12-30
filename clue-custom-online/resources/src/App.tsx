@@ -130,7 +130,7 @@ function Room({ session, onLeave }: { session: Session; onLeave: () => void }) {
     return (
       <main className="home">
         <h1>방 {snapshot.code}</h1>
-        <p role="status">{status === 'failed' ? reason : '연결하는 중…'}</p>
+        <p role="status">{status === 'failed' ? reason : '연결하는 중… 네트워크에 따라 20초쯤 걸릴 수 있습니다.'}</p>
         <button type="button" className="secondary" onClick={onLeave}>
           처음으로
         </button>
@@ -258,7 +258,10 @@ function Lobby({ snapshot, view, send, onLeave }: { snapshot: Snapshot; view: Vi
           {view.players.length < MIN_PLAYERS ? `${MIN_PLAYERS}명부터 시작할 수 있습니다` : '게임 시작'}
         </button>
       ) : (
-        <p role="status">방장이 시작하기를 기다리는 중입니다.</p>
+        <p role="status">
+          방장이 시작하기를 기다리는 중입니다.
+          {snapshot.relayed && ' 직접 연결이 막혀 암호화된 중계로 이어져 있습니다.'}
+        </p>
       )}
       <button type="button" className="secondary" onClick={onLeave}>
         나가기
