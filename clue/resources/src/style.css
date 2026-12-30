@@ -1,21 +1,6 @@
 :root {
-  --night: #171c3f;
-  --night-raised: #293063;
-  --gold: #dcb667;
-  --gold-soft: rgb(220 182 103 / 35%);
-  --paper: #fbf4e6;
-  --paper-alt: #f4ead6;
-  --paper-label: #efe2c8;
-  --ink: #2a2745;
-  --radius: 10px;
-  --header: 48px;
-  --title: 36px;
   /* 화면이 크면 시트가 한 화면을 채우고, 작으면 30px를 지키며 스크롤된다. */
   --row: clamp(30px, calc((100dvh - var(--header) - 3 * var(--title) - 84px) / 21), 44px);
-}
-
-* {
-  box-sizing: border-box;
 }
 
 body {
@@ -33,53 +18,7 @@ main {
     max(6px, env(safe-area-inset-left));
 }
 
-button {
-  padding: 0;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
-}
-
-.label-col {
-  width: 100px;
-}
-
-.shared-col {
-  width: 13%;
-}
-
-/* 7열이면 좁아지므로 공용 열과 이름 글자를 줄인다. */
-.dense .shared-col {
-  width: 34px;
-}
-
-th,
-td {
-  padding: 0;
-}
-
-/* ── 플레이어 이름: 스크롤해도 항상 보인다 ── */
-thead tr > * {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: var(--header);
-  background: var(--night);
-  border-bottom: 1px solid var(--gold);
-}
-
-.counter div {
+.counter {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -157,43 +96,6 @@ textarea:focus {
   letter-spacing: -0.8px;
 }
 
-.shared-head div {
-  display: grid;
-  place-items: center;
-  height: calc(var(--header) - 9px);
-  margin: 4px 1px;
-  border: 1px solid var(--gold);
-  border-radius: 8px;
-  color: var(--gold);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-/* ── 분류 제목 ── */
-.category {
-  height: var(--title);
-  padding: 4px 4px 0;
-  color: var(--gold);
-  font-family: 'Nanum Myeongjo', AppleMyungjo, 'Noto Serif KR', 'Noto Serif CJK KR', Batang, serif;
-  font-size: 18px;
-  font-weight: 700;
-  text-align: left;
-}
-
-.category div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.category div::after {
-  content: '';
-  order: 1;
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, var(--gold-soft), transparent);
-}
-
 .switch {
   display: flex;
   order: 2;
@@ -216,136 +118,6 @@ textarea:focus {
 .switch button[aria-pressed='true'] {
   background: var(--gold);
   color: var(--night);
-}
-
-/* ── 항목과 입력칸 ── */
-.item,
-.cell {
-  height: var(--row);
-  background: var(--paper);
-  border-bottom: 1px solid #e2d4b8;
-}
-
-.item {
-  padding-left: 7px;
-  background: var(--paper-label);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.4px;
-  word-spacing: -1px;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.cell {
-  border-left: 1px solid #e2d4b8;
-}
-
-tr:nth-child(odd) > .cell {
-  background: var(--paper-alt);
-}
-
-tr:nth-child(2) > :first-child {
-  border-top-left-radius: var(--radius);
-}
-
-tr:nth-child(2) > :last-child {
-  border-top-right-radius: var(--radius);
-}
-
-tbody tr:last-child > * {
-  border-bottom: 0;
-}
-
-tbody tr:last-child > :first-child {
-  border-bottom-left-radius: var(--radius);
-}
-
-tbody tr:last-child > :last-child {
-  border-bottom-right-radius: var(--radius);
-}
-
-.item div {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.icon {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: #7a5a2b;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.icon.pawn {
-  stroke: rgb(42 39 69 / 60%);
-  stroke-width: 1.2;
-}
-
-.cell button {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: calc(var(--row) - 1px);
-  border-radius: inherit;
-  background: transparent;
-}
-
-.cell button:active {
-  background: var(--gold-soft);
-}
-
-tr > .cell.has-O {
-  background: #d5e8cf;
-}
-
-tr > .cell.has-T {
-  background: #fbe3ab;
-}
-
-button:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: -2px;
-}
-
-.mark {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  animation: stamp 0.16s ease-out;
-}
-
-.mark-X {
-  stroke: #b5394a;
-}
-
-.mark-O {
-  stroke: #1f7043;
-}
-
-.mark-T {
-  stroke: #8f5c00;
-}
-
-@keyframes stamp {
-  from {
-    opacity: 0;
-    transform: scale(1.6);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mark {
-    animation: none;
-  }
 }
 
 .clear {

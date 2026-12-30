@@ -1,4 +1,4 @@
-import { getCategories, type Edition } from './data';
+import { getCategories, type Edition } from '../../../clue-shared/data';
 import {
   CHARACTERS,
   findReach,
@@ -20,7 +20,7 @@ export type Triple = [string, string, string];
 
 export type Phase =
   | 'lobby'
-  /** 차례 시작: 주사위, 비밀 통로, 추리(끌려온 경우), 고발 */
+  /** 차례 시작: 주사위, 비밀 통로, 지금 있는 방에서 추리, 고발 */
   | 'start'
   /** 주사위를 굴린 뒤 갈 곳을 고른다 */
   | 'move'
@@ -78,8 +78,6 @@ export interface GameState {
   /** 주사위를 굴릴 때마다 늘어난다. */
   rolls: number;
   pawns: Record<string, Place>;
-  /** 다른 사람의 추리로 방에 끌려와, 다음 차례에 그 자리에서 추리할 수 있는 인물 */
-  pulled: string[];
   solution: Triple | null;
   /** 모두에게 공개된 카드 */
   shared: string[];
@@ -132,7 +130,6 @@ export function createGame(): GameState {
     dice: null,
     rolls: 0,
     pawns: {},
-    pulled: [],
     solution: null,
     shared: [],
     hidden: [],
@@ -218,7 +215,6 @@ function start(state: GameState, random: Random) {
 
   state.round++;
   state.pawns = Object.fromEntries(STARTS.map((s) => [s.character, s.at]));
-  state.pulled = [];
   state.suggestion = null;
   state.shown = null;
   state.moves = [];
@@ -246,9 +242,6 @@ function beginTurn(state: GameState, turn: number) {
 }
 
 function endTurn(state: GameState) {
-  const current = state.players[state.turn];
-  // 추리할 기회는 끌려온 직후의 차례에만 있다.
-  state.pulled = state.pulled.filter((c) => c !== current.character);
   const n = state.players.length;
   for (let i = 1; i <= n; i++) {
     const next = (state.turn + i) % n;
@@ -374,16 +367,10 @@ export function act(
       const { character, weapon } = action;
       const room = state.pawns[me.character];
       if (typeof room !== 'number') return fail('방 안에서만 추리할 수 있습니다.');
-      if (state.phase === 'start' && !state.pulled.includes(me.character)) {
-        fail('방을 나갔다가 다시 들어와야 추리할 수 있습니다.');
-      }
       if (!people.includes(character) || !weapons.includes(weapon)) fail('없는 카드입니다.');
       const cards: Triple = [character, weapon, places[room]];
       log(state, `${me.name}님의 추리: ${cards.map(name).join(' · ')}`);
-      if (state.pawns[character] !== room) {
-        movePawn(state, character, room);
-        if (character !== me.character && !state.pulled.includes(character)) state.pulled.push(character);
-      }
+      if (state.pawns[character] !== room) movePawn(state, character, room);
       state.suggestion = { by: me.id, cards, responder: null };
       state.phase = 'end';
       const n = state.players.length;
@@ -523,8 +510,6 @@ export interface View {
   dice: [number, number] | null;
   rolls: number;
   pawns: Record<string, Place>;
-  /** 이번 차례에 이동하지 않고 추리할 수 있다. */
-  canStay: boolean;
   hand: string[];
   shared: string[];
   /** 뒷면 공용 카드. 내가 확인하지 않은 카드는 null이다. */
@@ -562,7 +547,6 @@ export function viewFor(state: GameState, me: number, host: number, connected: (
     dice: state.dice,
     rolls: state.rolls,
     pawns: state.pawns,
-    canStay: !!self && state.pulled.includes(self.character) && typeof state.pawns[self.character] === 'number',
     hand: inGame ? (self?.hand ?? []) : [],
     shared: inGame ? state.shared : [],
     hidden: inGame

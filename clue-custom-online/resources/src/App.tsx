@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Board } from './Board';
 import { CHARACTERS, findReach, roomCardId, ROOMS } from './map';
-import { EDITIONS, getCategories, type Edition } from './data';
+import { EDITIONS, getCategories, type Edition } from '../../../clue-shared/data';
 import { blockers, cardName, MAX_NAME, MAX_PLAYERS, MIN_PLAYERS, type Action, type Triple, type View } from './engine';
-import { ItemIcon } from './icons';
+import { ItemIcon } from '../../../clue-shared/icons';
 import { cleanCode, CODE_LENGTH, GuestSession, HostSession, resumeTab, type Session, type Snapshot } from './net';
 import { Sheet } from './Sheet';
 
@@ -597,7 +597,7 @@ function Actions({ view, send, reachRooms }: { view: View; send: Send; reachRoom
           <button type="button" className="primary" onClick={() => send({ type: 'roll' })}>
             주사위 굴리기
           </button>
-          {view.canStay && (
+          {room && (
             <button type="button" className="secondary" onClick={() => setForm('suggest')}>
               이 방에서 추리하기
             </button>

@@ -1,4 +1,4 @@
-import { getCategories, type Edition } from './data';
+import { getCategories, type Edition } from '../../../clue-shared/data';
 
 /** 칸 단위 좌표. 왼쪽 위가 (0, 0)이다. */
 export interface Point {

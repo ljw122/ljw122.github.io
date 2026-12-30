@@ -1,5 +1,5 @@
 /** 규칙 엔진 검사: npm test. 무작위로 끝까지 두면서 규칙과 비밀 유지를 확인한다. */
-import { getCategories } from './data';
+import { getCategories } from '../../../clue-shared/data';
 import { CENTER, findReach, isHall, pointKey, ROOMS, STARTS } from './map';
 import { act, addPlayer, blockers, createGame, RuleError, viewFor, type Action, type GameState } from './engine';
 
@@ -69,6 +69,7 @@ function checkState(s: GameState) {
 let wins = 0;
 let draws = 0;
 let peeks = 0;
+let stays = 0;
 let steps = 0;
 for (let g = 0; g < 100; g++) {
   const edition = g % 2 ? 'new' : 'old';
@@ -97,11 +98,12 @@ for (let g = 0; g < 100; g++) {
     } else if (s.phase === 'start') {
       action = { type: 'roll' };
       if (typeof at === 'number') {
-        if (viewFor(s, me.id, 1, () => true).canStay) action = { type: 'suggest', character: pick(people), weapon: pick(weapons) };
-        else {
-          rejects(() => act(s, me.id, false, { type: 'suggest', character: people[0], weapon: weapons[0] }, random), '제자리 추리');
-          if (ROOMS[at].passage !== undefined && random(2)) action = { type: 'passage' };
-        }
+        if (random(3) === 0) {
+          action = { type: 'suggest', character: pick(people), weapon: pick(weapons) };
+          stays++;
+        } else if (ROOMS[at].passage !== undefined && random(2)) action = { type: 'passage' };
+      } else {
+        rejects(() => act(s, me.id, false, { type: 'suggest', character: people[0], weapon: weapons[0] }, random), '복도에서 추리');
       }
     } else if (s.phase === 'move') {
       const reach = findReach(at, s.dice![0] + s.dice![1], blockers(s.pawns, me.character));
@@ -113,6 +115,7 @@ for (let g = 0; g < 100; g++) {
       }
       rejects(() => act(s, me.id, false, { type: 'move', to: { x: 10, y: 10 } }, random), '가운데로 이동');
     } else if (s.phase === 'end') {
+      rejects(() => act(s, me.id, false, { type: 'suggest', character: people[0], weapon: weapons[0] }, random), '한 차례에 두 번 추리');
       const v = viewFor(s, me.id, 1, () => true);
       const unseen = v.hidden.flatMap((card, i) => (card ? [] : [i]));
       if (v.canPeek) {
@@ -154,5 +157,6 @@ for (const bad of [null, {}, { type: 'x' }, { type: 'move' }, { type: 'accuse' }
   rejects(() => act(s, s.players[0].id, false, bad as never, random), JSON.stringify(bad));
 }
 
+check(stays > 0, '같은 방에서 다시 추리하는 경우가 나와야 한다');
 check(peeks > 0, '뒷면 카드를 보는 경우가 나와야 한다');
 console.log(`통과: ${wins + draws}판 (승리 ${wins}, 전원 탈락 ${draws}), 행동 ${steps}번, 뒷면 카드 ${peeks}번`);

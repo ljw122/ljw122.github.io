@@ -1,16 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Edition } from './data';
+import type { Edition } from '../../../clue-shared/data';
+import { toggleCulprit, toggleMark, type Marks } from '../../../clue-shared/marks';
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 6;
-
-export type Mark = 'X' | 'O' | 'T';
-
-/** 터치할 때마다 빈칸 → X → O → △ → 빈칸 */
-const NEXT_MARK: Record<Mark, Mark | undefined> = { X: 'O', O: 'T', T: undefined };
-
-/** 표의 열. 숫자는 플레이어 순번, shared는 모두에게 공개된 공용 카드 열이다. */
-export type Column = number | 'shared';
 
 export interface Sheet {
   /** 공용 열 표시 여부. 숨겨도 표시는 남는다. */
@@ -19,13 +12,14 @@ export interface Sheet {
   playerCount: number;
   /** 항상 MAX_PLAYERS개. 제외된 플레이어의 이름과 표시도 남겨 다시 추가하면 복원된다. */
   names: string[];
-  marks: Record<string, Mark | undefined>;
+  marks: Marks;
+  /** 범행 항목으로 확정한 항목 id */
+  culprits: string[];
 }
 
 const STORAGE_KEY = 'clue-sheet';
 
 export const defaultName = (player: number) => `플레이어 ${player + 1}`;
-export const markKey = (column: Column, itemId: string) => `${column}:${itemId}`;
 
 const clampCount = (count: number) => Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, count));
 
@@ -42,6 +36,7 @@ function load(): Sheet {
     playerCount: clampCount(Number(saved.playerCount) || MAX_PLAYERS),
     names: Array.from({ length: MAX_PLAYERS }, (_, i) => saved.names?.[i] || defaultName(i)),
     marks: saved.marks ?? {},
+    culprits: saved.culprits ?? [],
   };
 }
 
@@ -64,12 +59,9 @@ export function useSheet() {
       setSheet((s) => ({ ...s, playerCount: clampCount(s.playerCount + delta) })),
     rename: (player: number, name: string) =>
       setSheet((s) => ({ ...s, names: s.names.map((n, i) => (i === player ? name : n)) })),
-    toggle: (column: Column, itemId: string) =>
-      setSheet((s) => {
-        const key = markKey(column, itemId);
-        const current = s.marks[key];
-        return { ...s, marks: { ...s.marks, [key]: current ? NEXT_MARK[current] : 'X' } };
-      }),
-    clearMarks: () => setSheet((s) => ({ ...s, marks: {} })),
+    mark: (key: string) => setSheet((s) => ({ ...s, marks: toggleMark(s.marks, key) })),
+    confirmCulprit: (itemId: string) =>
+      setSheet((s) => ({ ...s, culprits: toggleCulprit(s.culprits, itemId, s.edition) })),
+    clearMarks: () => setSheet((s) => ({ ...s, marks: {}, culprits: [] })),
   };
 }

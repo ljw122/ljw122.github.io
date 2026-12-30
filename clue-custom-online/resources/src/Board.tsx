@@ -11,9 +11,9 @@ import {
   type Point,
   type Reach,
 } from './map';
-import { getCategories, type Edition } from './data';
+import { getCategories, type Edition } from '../../../clue-shared/data';
 import type { View } from './engine';
-import { iconPath, PAWN_PATH } from './icons';
+import { iconPath, PAWN_PATH } from '../../../clue-shared/icons';
 
 /** 칸 하나의 크기. 화면 크기와 상관없이 이 좌표계로 그리고 통째로 확대, 축소한다. */
 const U = 30;

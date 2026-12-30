@@ -338,27 +338,6 @@ button:disabled {
   line-height: 1.7;
 }
 
-.sheet {
-  color: var(--ink);
-}
-
-.sheet thead th div {
-  display: -webkit-box;
-  max-height: 32px;
-  color: var(--paper);
-  font-size: 11.5px;
-  line-height: 16px;
-  text-align: center;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.sheet thead .shared-head div {
-  color: var(--gold);
-}
-
 .banner,
 .toast {
   position: fixed;
